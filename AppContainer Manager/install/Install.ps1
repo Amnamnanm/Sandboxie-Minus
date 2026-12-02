@@ -2,7 +2,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$ExpectedSha256 = '32809B2E8819E5B6C31DD3083C08B6503E6B11DD1EA0C36C5844C13DD80E5B10'
+$ExpectedSha256 = 'C92F81F3250B36DCFCBE7DE320031B344CB1EDA11C5ADD3B39921E3467133318'
 
 # Self elevate
 $currentPrincipal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
