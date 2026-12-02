@@ -7,7 +7,7 @@ function Get-ProtectedAppDir {
 function Get-DefaultConfigPath { Join-Path (Get-ProtectedAppDir) 'profiles.json' }
 # ===Config model
 $script:Profiles = New-Object System.Collections.ArrayList
-$script:LogBox = $null; $script:ProgBar = $null; $script:ProgLbl = $null; $script:Cur = $null; $script:Loading = $false; $script:Busy = $false; $script:AsyncState = $null; $script:SavedSnapshot = ''; $script:ForceClose = $false; $script:IsLegacyConfig = $false; $script:LaunchWatchers = New-Object System.Collections.ArrayList; $script:PresetDescCache = @{}
+$script:LogBox = $null; $script:ProgBar = $null; $script:ProgLbl = $null; $script:Cur = $null; $script:Loading = $false; $script:Busy = $false; $script:AsyncState = $null; $script:SavedSnapshot = ''; $script:ForceClose = $false; $script:IsLegacyConfig = $false; $script:LaunchWatchers = New-Object System.Collections.ArrayList; $script:PresetDescCache = @{}; $script:CommittedQuiet = @{}
 
 # Canonical profile schema and default values
 # NOTE: Merge-Obj inspects these exact property names and runtime types as the
@@ -20,7 +20,7 @@ function New-ProfileObject([string]$Name) {
         Hard = [pscustomobject]@{ Lpac = $true; NoChild = $false; Win32k = $false; NoDynCode = $false; BlockNonMs = $false
             NoExtPoints = $true; StrictHandles = $true; ImgNoRemote = $true; ImgNoLowLabel = $true; ImgPreferSys32 = $false
             KillOnClose = $true; WaitTree = $true; Ephemeral = $false; FollowReparse = $false; RedirectProfile = $true
-            NoClipboard = $true; NoDesktopSys = $true; IsolateDesktop = $true; JoinFirstDesktop = $false; ShowConsole = $false; RegRead = $false
+            NoClipboard = $true; NoDesktopSys = $true; IsolateDesktop = $true; JoinFirstDesktop = $false; ShowConsole = $false; RegRead = $false; SuppressOffPrompts = $false
             DepSehop32 = $true; HeapTerminate = $true; BottomUpAslr = $true; HighEntropyAslr = $true; Cfg = $true
             ForceRelocate = $false; NoFonts = $false; NoFsctl = $false; StrictCfg = $false
             RestrictIbp = $false; Ssbd = $false; CetShadowStack = $false }
@@ -229,8 +229,10 @@ function Load-Config([bool]$allowLegacyImport = $false) {
         $raw = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8
         $script:Profiles = ConvertTo-NormalizedProfiles $raw
         $script:SavedSnapshot = Get-ConfigSnapshotJson
+        $script:CommittedQuiet = @{}; foreach ($pr in $script:Profiles) { $script:CommittedQuiet[(Get-ContainerName $pr)] = [bool]$pr.Hard.SuppressOffPrompts }
     } else {
         $script:SavedSnapshot = ''
+        $script:CommittedQuiet = @{}
         # $allowLegacyImport is only enabled on GUI startup (05-GuiController.ps1);
         # loads %APPDATA% config read-only/unsaved until an admin explicitly saves to Program Files.
         # doesn't matter much on fresh installs (read earlier comments)
@@ -296,6 +298,7 @@ function Save-Config {
     Protect-ConfigLocation $ConfigPath
     $script:IsLegacyConfig = $false
     $script:SavedSnapshot = Get-ConfigSnapshotJson
+    $script:CommittedQuiet = @{}; foreach ($pr in $script:Profiles) { $script:CommittedQuiet[(Get-ContainerName $pr)] = [bool]$pr.Hard.SuppressOffPrompts }
 }
 # UAC privilege boundary: commits a staging JSON written by the non-admin GUI into
 # program files under Admin elevation
@@ -608,6 +611,7 @@ function ConvertFrom-PresetJson([string]$raw) {
     $obj.EnvCustom = ''
     $obj.CustomDesktop = ''
     $obj.Hard.FollowReparse = $false
+    $obj.Hard.SuppressOffPrompts = $false
     Assert-NoControlChars $obj.Description 'Preset Description' $true 1024
     if ($obj.Arguments) {
         Assert-NoControlChars $obj.Arguments 'Preset Arguments' $false 1024

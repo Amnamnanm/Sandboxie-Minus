@@ -967,17 +967,73 @@ $script:ActBtns += Btn 'Apply (admin)' 308 546 94 $F { Safe {
     Save-UiToProfile; $p = $script:Cur; if (-not $p) { return }
     if (Test-ProfileHasDynamicPaths $p) { throw 'Unresolved *n dynamic paths cannot be applied. Export as a preset and import it first.' }
     if (-not $p.ExePath) { throw 'Set an executable first.' }
-    if (-not $p.Hard.NoClipboard) {
+    $quietOff = ($null -ne $script:CommittedQuiet) -and [bool]$script:CommittedQuiet[(Get-ContainerName $p)]
+    if (-not $quietOff -and -not $p.Hard.NoClipboard) {
         if ([Windows.Forms.MessageBox]::Show("Clipboard isolation is OFF! The sandboxed app will be able to read and modify your host clipboard. Continue anyway?", 'Clipboard exposed', 'YesNo', 'Warning') -ne 'Yes') { return }
     }
-    if (-not $p.Hard.NoDesktopSys) {
+    if (-not $quietOff -and -not $p.Hard.NoDesktopSys) {
         if ([Windows.Forms.MessageBox]::Show("Desktop/USER handle Job UI limits are OFF! Continue anyway?", 'Weakened isolation (Job UI OFF)', 'YesNo', 'Warning') -ne 'Yes') { return }
     }
-    if (-not $p.Hard.IsolateDesktop) {
+    if (-not $quietOff -and -not $p.Hard.IsolateDesktop) {
         if ([Windows.Forms.MessageBox]::Show("IsolateDesktop is OFF! App shares WinSta0\Default. Continue anyway?", 'Shared desktop (IsolateDesktop OFF)', 'YesNo', 'Warning') -ne 'Yes') { return }
     }
-    if (-not $p.Hard.Lpac) {
+    if (-not $quietOff -and -not $p.Hard.Lpac) {
         if ([Windows.Forms.MessageBox]::Show("LPAC is OFF! Standard AppContainer keeps ALL APPLICATION PACKAGES (S-1-15-2-1), allowing reads wherever S-1-15-2-1 has access. Continue anyway?", 'Weakened isolation (LPAC OFF)', 'YesNo', 'Warning') -ne 'Yes') { return }
+    }
+    $missing = @()
+    foreach ($r in @($p.Rules)) {
+        if (-not $r.Path) { continue }
+        $rp = Resolve-RulePath $r.Path
+        if (Test-Path -LiteralPath $rp) { continue }
+        if ($rp -match '^[A-Za-z]:\\' -and -not [IO.Directory]::Exists($rp.Substring(0, 3))) {
+            Log "WARNING: Drive '$($rp.Substring(0, 3))' does not exist or is not ready; skipping creation for: $rp"
+            continue
+        }
+        $missing += $r
+    }
+    if ($missing.Count -gt 0) {
+        $previewList = @($missing | ForEach-Object { Resolve-RulePath $_.Path } | Select-Object -Unique)
+        $preview = ($previewList | Select-Object -First 10) -join "`r`n"
+        if ($previewList.Count -gt 10) { $preview += "`r`n..." }
+        $cAns = [Windows.Forms.MessageBox]::Show("The following rule path(s) do not exist:`r`n`r`n$preview`r`n`r`nCreate missing folder(s) now before applying?`r`n(Yes = Create & Apply, No = Apply without creating, Cancel = Abort)", 'Missing rule paths', 'YesNoCancel', 'Question')
+        if ($cAns -eq 'Cancel') { return }
+        if ($cAns -eq 'Yes') {
+            $changed = $false
+            foreach ($mr in $missing) {
+                $exp = [Environment]::ExpandEnvironmentVariables(([string]$mr.Path).Trim().Trim('"'))
+                if ($exp -match '^[A-Za-z]:$') { $exp += '\' }
+                if ($exp.StartsWith('\\') -or $exp -match '(?:^|[\\/])\.\.(?:[\\/]|$)' -or $exp -notmatch '^[A-Za-z]:\\') { throw "Security error: invalid local path '$($mr.Path)'." }
+                $root = $exp.Substring(0, 3)
+                if (-not [IO.Directory]::Exists($root)) { throw "Drive root does not exist: $root" }
+                $segs = @()
+                foreach ($seg in ($exp.Substring(3) -split '[\\/]+')) {
+                    if ($seg -eq '') { continue }
+                    $cs = ($seg -replace '[\x00-\x1F\x7F<>:"/|?*]', '').TrimStart(' ').TrimEnd(' ', '.')
+                    if (-not $cs -or $cs -eq '.' -or $cs -eq '..' -or $cs -match '^(?i)(CON|PRN|AUX|NUL|COM[1-9\u00B9\u00B2\u00B3]|LPT[1-9\u00B9\u00B2\u00B3])(\..*)?$') {
+                        throw "Invalid or reserved Windows folder name in path: '$($mr.Path)'"
+                    }
+                    $segs += $cs
+                }
+                $safePath = Assert-ValidConcreteFsPath ($root + ($segs -join '\')) 'Path rule'
+                if (-not $p.Hard.FollowReparse -and -not (Test-PathNoReparse $safePath)) {
+                    throw "Security error: refusing to create folder through a reparse point: $safePath"
+                }
+                if (Test-Path -LiteralPath $safePath -PathType Leaf) {
+                    throw "Cannot create folder '$safePath' because a file already exists at that path."
+                }
+                if (-not (Test-Path -LiteralPath $safePath -PathType Container)) {
+                    [void][IO.Directory]::CreateDirectory($safePath)
+                    Log "Created folder: $safePath"
+                }
+                if ($safePath -cne $mr.Path) {
+                    foreach ($row in $script:Grid.Rows) {
+                        if (([string]$row.Cells['Path'].Value).Trim() -ieq $mr.Path) { $row.Cells['Path'].Value = $safePath }
+                    }
+                    $changed = $true
+                }
+            }
+            if ($changed) { Save-UiToProfile }
+        }
     }
     if (-not (Test-ExeAccessible $p)) {
         if ([Windows.Forms.MessageBox]::Show("The container has no Read+Execute access to the executable's folder. Add a ReadExecute rule for it?", 'Executable not reachable', 'YesNo', 'Question') -eq 'Yes') {
@@ -1006,14 +1062,17 @@ $script:ActBtns += Btn 'Launch' 406 546 64 $F { Safe {
     if (Test-Admin) { throw 'Refusing to launch sandboxed apps from an elevated Administrator GUI. Close this window and run AppContainer Manager normally (non-admin) to launch.' }
     Save-UiToProfile; $p = $script:Cur; if (-not $p) { return }
     if (Test-ProfileHasDynamicPaths $p) { throw 'Unresolved *n dynamic paths cannot be launched. Export as a preset and import it first.' }
-    if (-not $p.Hard.NoClipboard) {
+    $quietOff = ($null -ne $script:CommittedQuiet) -and [bool]$script:CommittedQuiet[(Get-ContainerName $p)]
+    if (-not $quietOff -and -not $p.Hard.NoClipboard) {
         if ([Windows.Forms.MessageBox]::Show("Clipboard isolation is OFF! The sandboxed app can read/write your host clipboard. Launch anyway?", 'Clipboard exposed', 'YesNo', 'Warning') -ne 'Yes') { return }
     }
-    if (-not $p.Hard.NoDesktopSys) {
+    if (-not $quietOff -and -not $p.Hard.NoDesktopSys) {
         if ([Windows.Forms.MessageBox]::Show("Desktop/USER handle Job UI limits are OFF! Launch anyway?", 'Weakened isolation (Job UI OFF)', 'YesNo', 'Warning') -ne 'Yes') { return }
     }
     if (-not $p.Hard.IsolateDesktop) {
-        if ([Windows.Forms.MessageBox]::Show("IsolateDesktop is OFF! App shares WinSta0\Default. Launch anyway?", 'Shared desktop (IsolateDesktop OFF)', 'YesNo', 'Warning') -ne 'Yes') { return }
+        if (-not $quietOff) {
+            if ([Windows.Forms.MessageBox]::Show("IsolateDesktop is OFF! App shares WinSta0\Default. Launch anyway?", 'Shared desktop (IsolateDesktop OFF)', 'YesNo', 'Warning') -ne 'Yes') { return }
+        }
     } elseif ($p.ExtraCaps -match '(?i)\bgraphicsCapture\b') {
         throw 'IsolateDesktop cannot be combined with graphicsCapture.'
     }
@@ -1021,7 +1080,7 @@ $script:ActBtns += Btn 'Launch' 406 546 64 $F { Safe {
     if ($unkCaps.Count -gt 0) {
         if ([Windows.Forms.MessageBox]::Show("Unrecognized capability name(s) in ExtraCaps (typos hash to dummy SIDs): $($unkCaps -join ', '). Launch anyway?", 'Unknown ExtraCaps', 'YesNo', 'Warning') -ne 'Yes') { return }
     }
-    if (-not $p.Hard.Lpac) {
+    if (-not $quietOff -and -not $p.Hard.Lpac) {
         if ([Windows.Forms.MessageBox]::Show("LPAC is OFF! Standard AppContainer keeps ALL APPLICATION PACKAGES (S-1-15-2-1). Launch anyway?", 'Weakened isolation (LPAC OFF)', 'YesNo', 'Warning') -ne 'Yes') { return }
     }
     if (-not (Test-ExeAccessible $p)) { Log 'Warning: no ReadExecute allow rule covers the executable. It may fail to start.' }

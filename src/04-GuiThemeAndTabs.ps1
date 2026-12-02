@@ -390,7 +390,8 @@ function Add-Check($parent, $key, $text, $x, $y, $w = 760) {
 }
 Add-Check $tabGen 'Hard.ShowConsole' 'Give the app its own console window (tick for command-line programs such as cmd.exe)' 15 300
 Add-Check $tabGen 'Hard.Ephemeral' 'Ephemeral / disposable container (unique throwaway SID per launch, wiped on exit; uses ambient ACLs only)' 15 336
-[void](Ctl Label @{ Location = (Pt 15 378); Size = (Sz 770 110); Text = "Tip: to test a profile, set the executable to C:\Windows\System32\cmd.exe and tick the console box. Run 'dir' on allowed and denied paths.`r`nContainer SIDs are derived deterministically from the profile name (profile names are locked after creation)." } $tabGen)
+Add-Check $tabGen 'Hard.SuppressOffPrompts' "Disable '... is OFF' confirmation prompts on Apply/Launch (takes effect after Save or Apply)" 15 372
+[void](Ctl Label @{ Location = (Pt 15 412); Size = (Sz 770 100); Text = "Tip: to test a profile, set the executable to C:\Windows\System32\cmd.exe and tick the console box. Run 'dir' on allowed and denied paths.`r`nContainer SIDs are derived deterministically from the profile name (profile names are locked after creation)." } $tabGen)
 
 # ===Rules tab
 $grpRule = Ctl GroupBox @{ Text = 'Path Rule Builder (whitelist Allow rules)'; Location = (Pt 10 8); Size = (Sz 785 130); Anchor = [Windows.Forms.AnchorStyles]'Top,Left,Right' } $tabRules
