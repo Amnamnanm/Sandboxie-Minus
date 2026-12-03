@@ -9,12 +9,26 @@
 ## Why Sandboxie Minus???
 
 Imagine this scenario:
-You are a 3D artist using **Blender**. You download a popular community add-on or asset pack to speed up your workflow. You notice a small disclaimer on the marketplace, but dismiss it.
+You open up your project, preparing to finish it. You decide to grab a few assets for decoration. You go on YouTube and stumble upon a video where another artist just like you installs an amazing addon with a library of hundreds of free assets. You can't miss such a deal, so you go to the official marketplace download link and get the addon. It works. But this isn't the end of the story.
 
-What you missed: **Blender add-ons are Python scripts.** When Blender loads an add-on, that Python script runs with your **full user privileges**. It can read your browser cookies, grab Discord or SSH tokens, and send it all to the attacker's server since Blender's internal "disable networking" setting only blocks the in-app connections and can't stop them on the OS level.
+What you missed: **Blender add-ons are Python scripts.** When Blender loads an add-on, that Python script runs with your user privileges. Doesn't sound too bad, but this instinct is wrong. It can read your browser cookies, grab Discord tokens, and send it all to the attacker's server since Blender's internal "disable networking" setting only blocks the in-app connections and can't stop them on the OS level
 
-**Sandboxie Minus solves this.** It wraps existing desktop applications into Windows **AppContainer** and **Less-Privileged AppContainer (LPAC)** isolation boundaries without requiring MSIX packaging, VMs (virtual machines), or heavy virtualization overhead. Most apps don't require native support. You can sandbox your 3D software, your mouse app, or a random game you don't trust.
-**Limitations:** You can't sandbox something that needs full user privileges or higher. Games like Valorant won't run since Vanguard is a kernel-level anti-cheat. Firefox won't launch even with full folder and registry permissions because it already uses AppContainer and other features not available inside containers.
+**Sandboxie Minus solves this.** 
+It wraps existing desktop applications into Windows **AppContainer** and **Less-Privileged AppContainer (LPAC)** isolation boundaries. But what even is LPAC? Imagine Windows' filesystem as a bunch of lockers. Each process is assigned an SID token, a security identifier used to only give it keys to the lockers that it needs. Any app gets launched with your user token - what you can see, the app can too. This is why it's a problem.
+
+AppContainer is a developer-first technology, and previously you'd have to use command line-based tools with very few settings to set up your containers. This is where SM comes in, offering a user interface for the tool. It does so without requiring all the headache of MSIX packaging (e.g. MS store apps), VMs (virtual machines), or heavy virtualization overhead - the standard ways isolation is done. Most apps don't require native support. You can sandbox your 3D software, your mouse app, or a random game you don't trust.
+**Limitations:** You can't sandbox something that needs full user privileges or higher. Games like Valorant won't run since Vanguard is a kernel-level anti-cheat. Firefox won't launch even with full folder and registry access because it already uses AppContainer and other features not available inside containers.
+
+---
+
+## Install
+
+* Download the latest zip from Releases
+* **No compiled .exe files - everything is human-readable code**
+* Unzip it anywhere
+* Run **install.cmd**
+
+Then launch Sandboxie Minus using the Desktop shortcut.
 
 ---
 
@@ -24,14 +38,36 @@ What you missed: **Blender add-ons are Python scripts.** When Blender loads an a
   *(FSCTL restrictions require Windows 11 Build 25295+)*
 - **Shell:** PowerShell 5.1 (standard on Windows 10/11) with STA mode enabled
 - **Privilege Model:**
-  - Configuration, ACL updates, and firewall rules require **Administrator elevation** (Apply (admin) / Save (admin))
+  - Config, ACL updates, firewall rules require Administrator elevation [Apply (admin) / Save (admin)]
   - Sandbox launching is **strictly non-admin** (Launch is intentionally blocked in elevated sessions to prevent privilege leakage).
 
 ---
 
 ## A quick Example Walkthrough: Sandboxing Blender
 
-Here's how the artist in the example will deal with sandboxing Blender:
+Instead of waiting to be hit by malware you should secure your device in advance. Down below is an example of how it's done with SM:
+
+### Option 1 - Through a preset
+
+### 1. Download the official preset
+Go to the official Presets folder on GitHub and download the Blender preset for your config.
+
+### 2. Install the preset
+Click the 'Import Preset...' button in bottom right. 
+
+Enter the necessary data to install the preset such as your Windows username, your work and system drives (e.g. D: and C:, entries can repeat) and other fields. Explanations are attached right in the preset. 
+
+Lastly change the name in the top field to represent what you want.
+
+**Dev Tip:** you can enter folder names that don't exist and the app will ask you if you want to create the folders automatically.
+
+### 3. Apply
+
+Before applying any presets it's highly recommended to go through every tab (general, folders, registry, hardening, environment, etc.) and review what had been added.
+
+Once you're done hit "Apply (Admin)" and launch your Blender. It really is that simple.
+
+### Option 2 - Manually
 
 ### 1. Create the Container
 Open Sandboxie Minus and click **New**. Name it whatever you want, like 'Blender 5.3'
@@ -45,19 +81,20 @@ Go to the **Folders & files** tab. Enter the path to your Blender executable:
 - **Permission:** ReadExecute
 - Click **Add / Update Rule**
 
-*Repeat the same process for C:\Windows*
+Press 'Add C:\ (Folder, RX)' and 'Add Windows (RX)' buttons in the UI to grant read access to system files so Blender can function. AppContainer generally gives automatic permissions to C:\Windows through 'ALL APPLICATION PACKAGES', but you shouldn't skip C:\ (Folder, RX) or certain features can break.
 
 ### 3. Handle Parent Traversal
 AppContainers enforce strict directory traversal checks. To allow Blender's file browser to navigate the folder tree to your projects:
-- Add C:\ with Scope: **This folder only** (ReadExecute). The setting stops the app from reading anything inside of C:\, only giving the filenames and basic info to it
+- You have already added C:\ with Scope: **This folder only** (ReadExecute). The setting stops the app from reading anything inside of C:\, only giving the filenames to it to allow moving through paths.
 - Add your parent project folder (e.g., D:\3D_Work\) with Scope: **This folder only** (ReadExecute)
- - If on an external drive, add D:\ the same way you added C:\
+ - If on an external drive, select the C:\ rule, change 'C' to 'D', and hit 'Add rule'
 - Add your actual project files folder (e.g., D:\3D_Work\Projects\) with Scope: **Recursive** (ReadWrite)
-This allows you to use Blender's built-in file manager instead of writing the path from scratch every time
+Adding 'this folder only' paths allows you to use Blender's built-in file manager instead of writing the path from scratch every time, while the projects folder set to 'ReadWrite' allows you to save and open your projects from inside AppContainer.
 
 ### 4. Enable Registry Reading
 Switch to the **Registry** tab and tick:
-- "[x] Launch-time token capability registryRead"  
+- "[x] Launch-time token capability registryRead"
+- This gives LPAC the same priveleges as standard, non least-privileged AppContainer. Skip for non-LPAC.
 *(Blender needs to read system display and Direct3D registry settings, but requires zero registry write permissions)*
 
 ### 5. Isolate AppData and other variables
@@ -73,21 +110,12 @@ On the **Env & quotas** tab:
 - Click **Apply (admin)** to commit your ACLs and firewall rules
 - Click **Launch**
 
-Blender opens on its own isolated desktop (WinSta0\acm.desk.*). It **can't** read your main desktop pixels and monitor keyboard strokes when you're on your main desktop. Keyboard and other access permissions are in the **Hardening** tab
+Blender opens on its own isolated desktop (WinSta0\acm.desk.*). This prevents spyware and keyloggers by forcing them onto a separate, isolated desktop. Think of this isolated desktop as a separate monitor and the spyware as a camera pointed at that monitor that is unable to turn and look at others. This is roughly how it works.
 
 *(To switch between desktops, click **Desktops...** in the top bar and select your work desktop)*
 
 **Dev Tip:** Enable **[x] Join the first running app's isolated desktop** to have all of your containers in one single desktop instead of switching between multiple. Cons: allows any container sharing that desktop to view the screen while other containers on that desktop are active. Isolate sensitive ones. Still does NOT compromise your real desktop, which is where your browser, work, and everything that isn't a Sandboxie Minus container lives.
-
----
-
-## Install
-
-* Download the latest zip from Releases
-* Unzip it anywhere
-* Run **install.cmd**
-
-Then launch Sandboxie Minus using the Desktop shortcut.
+**Dev Tip 2:** Generally skip isolating desktops for programs with zero write access anywhere and zero internet capability for ease of use.
 
 ---
 
